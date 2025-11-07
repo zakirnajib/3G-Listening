@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Papan Pemuka Tahap Penguasaan Murid</title>
+    <!-- Muat turun Tailwind CSS untuk gaya -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6; /* Latar belakang cerah */
+        }
+        /* Menggunakan warna teal yang menarik */
+        .header-bg {
+            background-color: #0d9488;
+        }
+        .text-primary {
+            color: #0d9488;
+        }
+        /* Gaya sel TP yang lebih ringkas */
+        .tp-cell {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100%;
+            font-weight: 600;
+        }
+        /* Style untuk membuat header Nama Murid sticky */
+        .sticky-col {
+            position: sticky;
+            left: 0;
+            z-index: 10;
+            /* Pastikan latar belakangnya tetap putih walaupun sticky */
+            background-color: white !important; 
+        }
+        /* Menambah z-index lebih tinggi untuk header Name Murid yang span 2 rows */
+        .sticky-col-header {
+             z-index: 20; /* Lebih tinggi dari z-10 */
+        }
+        .loading-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(255, 255, 255, 0.9); /* Dibuat lebih legap */
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 50;
+        }
+    </style>
+</head>
+<body class="p-4 sm:p-8">
+
+    <!-- Kontena Utama Papan Pemuka -->
+    <div class="max-w-7xl mx-auto bg-white shadow-xl rounded-xl overflow-hidden relative min-h-[400px]">
+        
+        <!-- Loading Overlay -->
+        <div id="loadingOverlay" class="loading-overlay hidden">
+            <div class="flex flex-col items-center">
+                <svg class="animate-spin -ml-1 mr-3 h-8 w-8 text-teal-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                </svg>
+                <p class="mt-2 text-teal-600 font-semibold">Memuatkan data dari Google Sheet. Sila tunggu seketika...</p>
+            </div>
+        </div>
+
+        <!-- Tajuk dan Maklumat -->
+        <header class="header-bg p-6 rounded-t-xl">
+            <h1 class="text-3xl font-bold text-white">Papan Pemuka Tahap Penguasaan</h1>
+            <p class="text-teal-200 mt-1">Kelas 3 GENIUS - Analisis Prestasi Berdasarkan Kemahiran</p>
+            <!-- Nota telah diubah untuk menunjukkan data datang dari sumber luar -->
+            <p class="text-sm text-yellow-300 mt-2">Nota: Data diambil secara langsung dari Google Sheet anda.</p>
+        </header>
+
+        <!-- Kawalan Penapis (Filter) -->
+        <div class="p-6 border-b border-gray-100">
+            <!-- Penapis Nama Murid -->
+            <div>
+                <label for="nameFilter" class="block text-sm font-medium text-gray-700 mb-1">Cari Nama Murid</label>
+                <input type="text" id="nameFilter" onkeyup="filterData()" placeholder="Contoh: Muhammad Rayyan..." 
+                       class="w-full md:w-1/2 p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500">
+            </div>
+        </div>
+
+        <!-- Jadual Data Utama -->
+        <div class="p-6 overflow-x-auto">
+            <table class="min-w-full divide-y divide-gray-200 rounded-lg overflow-hidden" id="dataTable">
+                <thead class="bg-teal-50 sticky top-0" id="tableHead">
+                    <!-- Headers akan diisi oleh JavaScript -->
+                </thead>
+                <tbody class="bg-white divide-y divide-gray-200" id="dataBody">
+                    <!-- Data akan dimasukkan oleh JavaScript -->
+                </tbody>
+            </table>
+        </div>
+        
+        <!-- Peringatan Tiada Data -->
+        <div id="noDataMessage" class="hidden p-6 text-center text-gray-500">
+            <p>Tiada data ditemui berdasarkan kriteria carian anda.</p>
+            <p class="text-sm mt-2 text-red-500" id="errorMessage"></p>
+        </div>
+
+    </div>
+
+    <script>
+        // *** SILA GANTIKAN URL INI DENGAN PAUTAN CSV TERBITAN GOOGLE SHEET ANDA ***
+        // URL yang telah dimasukkan oleh pengguna:
+        const GOOGLE_SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vR8eAlM2WRgNEMeOed3NyGO9V-LyLiDJHtV2T3pmMNjfHi2Q2YgqTCxQdysSocJXh1Ze22bYtJuWsIk/pub?output=csv"; 
+        
+        let dashboardData = [];
+        let skills = []; // Kemahiran akan ditentukan secara dinamik dari header CSV
+
+        // Fungsi untuk menentukan warna TP
+        function getLevelColor(level) {
+            // Memastikan level adalah integer untuk pewarnaan
+            const tp = parseInt(level);
+            if (isNaN(tp) || tp < 1 || tp > 6) return 'bg-gray-100 text-gray-500';
+
+            const colors = {
+                1: 'bg-red-200 text-red-900',
+                2: 'bg-orange-200 text-orange-900',
+                3: 'bg-yellow-200 text-yellow-900',
+                4: 'bg-green-200 text-green-900',
+                5: 'bg-blue-200 text-blue-900',
+                6: 'bg-teal-200 text-teal-900',
+            };
+            return colors[tp];
+        }
+
+        // Fungsi untuk memaparkan data dalam jadual Pivot
+        function renderTable(data, currentSkills) {
+            const body = document.getElementById('dataBody');
+            const noDataMessage = document.getElementById('noDataMessage');
+            body.innerHTML = ''; 
+            
+            // Simpan skills global
+            skills = currentSkills;
+
+            if (data.length === 0) {
+                noDataMessage.classList.remove('hidden');
+                setupTableHeader([]); 
+                return;
+            } else {
+                noDataMessage.classList.add('hidden');
+                setupTableHeader(currentSkills); 
+            }
+
+            data.forEach(item => {
+                const row = body.insertRow();
+                row.className = 'hover:bg-teal-50 transition duration-150 ease-in-out';
+                
+                // Kolum Nama Murid (Sticky Left) - Teks berpusat
+                let cell = row.insertCell();
+                // Menggunakan item[Object.keys(item).find(key => key.toUpperCase().includes('NAME'))] 
+                // untuk mendapatkan nama murid tanpa mengira ejaan pengepala (cth: 'Name' vs 'NAME')
+                const nameKey = Object.keys(item).find(key => key.toUpperCase().includes('NAME'));
+                cell.className = 'px-3 py-2 whitespace-nowrap text-sm font-medium text-gray-900 sticky-col bg-white border-r text-center'; 
+                cell.textContent = nameKey ? item[nameKey] : 'N/A';
+                
+                // Kolum Kemahiran (LS)
+                currentSkills.forEach(skill => {
+                    // Ambil nilai TP. Guna '—' jika kosong
+                    const value = item[skill] && item[skill].trim() !== '' ? item[skill].trim() : '—'; 
+                    cell = row.insertCell();
+                    
+                    // Tentukan kelas berdasarkan nilai (untuk pewarnaan)
+                    const colorClass = getLevelColor(value);
+                    const cellClasses = `px-3 py-2 whitespace-nowrap text-sm text-gray-900 text-center ${colorClass}`;
+                    
+                    cell.className = cellClasses;
+                    
+                    // Paparkan nilai TP atau '—'. Jika TP, tambahkan prefix 'TP '
+                    const displayValue = value.toUpperCase().startsWith('TP') ? value : (value !== '—' ? 'TP ' + value : value);
+                    cell.innerHTML = `<div class="tp-cell">${displayValue}</div>`; 
+                });
+            });
+        }
+        
+        // Fungsi untuk menyediakan Header Jadual (LS Columns) - kini dinamik
+        function setupTableHeader(currentSkills) {
+            const tableHead = document.getElementById('tableHead');
+            tableHead.innerHTML = ''; 
+
+            if (currentSkills.length === 0) return;
+
+            // 1. Baris Keterangan Kemahiran (Row 1)
+            const descriptionRow = tableHead.insertRow();
+
+            // Sel Nama Murid (Span 2 rows) - Teks berpusat
+            let nameHeaderCell = document.createElement('th');
+            nameHeaderCell.className = 'px-3 py-3 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider sticky-col sticky-col-header bg-teal-50 w-64'; 
+            nameHeaderCell.textContent = 'Nama Murid';
+            nameHeaderCell.rowSpan = 2; 
+            descriptionRow.appendChild(nameHeaderCell);
+
+            // Sel Keterangan Kemahiran (Span all skill columns)
+            let skillDescriptionCell = document.createElement('th');
+            skillDescriptionCell.className = 'px-3 py-3 text-center text-sm font-bold text-gray-700 uppercase tracking-wider';
+            skillDescriptionCell.textContent = 'KEMAHIRAN MENDENGAR (LISTENING SKILLS)';
+            skillDescriptionCell.colSpan = currentSkills.length;
+            descriptionRow.appendChild(skillDescriptionCell);
+
+
+            // 2. Baris Kod Kemahiran (Row 2)
+            const skillCodeRow = tableHead.insertRow();
+            
+            currentSkills.forEach(skill => {
+                const th = document.createElement('th');
+                th.className = 'px-3 py-3 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider min-w-[80px]';
+                th.textContent = skill;
+                skillCodeRow.appendChild(th);
+            });
+        }
+
+        // Fungsi utama untuk menapis data
+        function filterData() {
+            const nameFilterInput = document.getElementById('nameFilter').value.toLowerCase();
+
+            const filteredData = dashboardData.filter(item => {
+                // Cari kunci nama murid yang sebenar (case-insensitive check)
+                const nameKey = Object.keys(item).find(key => key.toUpperCase().includes('NAME'));
+                const name = nameKey ? item[nameKey] : '';
+                
+                const nameMatch = name.toLowerCase().includes(nameFilterInput);
+                return nameMatch;
+            });
+
+            renderTable(filteredData, skills);
+        }
+
+        // Fungsi untuk memproses teks CSV kepada objek JSON
+        function csvToJSON(csv) {
+            const rawLines = csv.split('\n');
+            if (rawLines.length < 2) {
+                 throw new Error("CSV kosong atau hanya mengandungi satu baris sahaja.");
+            }
+
+            let headerIndex = -1;
+            
+            // 1. Cari baris pengepala yang mengandungi 'NAME'
+            for (let i = 0; i < rawLines.length; i++) {
+                // Cari baris yang mengandungi 'NAME' atau 'NAMA' (case-insensitive)
+                if (rawLines[i].toUpperCase().includes('NAME') || rawLines[i].toUpperCase().includes('NAMA')) { 
+                    const potentialHeaders = rawLines[i].split(',').map(header => header.trim().replace(/^"|"$/g, ''));
+                    // Sahkan bahawa salah satu pengepala adalah 'NAME' atau 'NAMA' (mengabaikan kes)
+                    if (potentialHeaders.some(h => h.toUpperCase() === 'NAME' || h.toUpperCase() === 'NAMA')) {
+                        headerIndex = i;
+                        break;
+                    }
+                }
+            }
+
+            if (headerIndex === -1) {
+                throw new Error("CSV dimuatkan, tetapi pengepala 'NAME' atau 'NAMA' tidak ditemui dalam baris pengepala yang dikenal pasti.");
+            }
+
+            // 2. Ekstrak pengepala dari baris yang ditemui
+            const headerLine = rawLines[headerIndex];
+            const dataLines = rawLines.slice(headerIndex + 1);
+            
+            // Proses pengepala untuk mendapatkan senarai kunci yang tepat
+            const headers = headerLine.split(',').map(header => header.trim().replace(/^"|"$/g, ''));
+            
+            // Tentukan kunci lajur nama sebenar
+            const actualNameKey = headers.find(h => h.toUpperCase().includes('NAME') || h.toUpperCase().includes('NAMA'));
+
+            if (!actualNameKey) {
+                // Ini sepatutnya tidak berlaku, tetapi sebagai langkah keselamatan
+                throw new Error("Pengepala ditemui, tetapi lajur nama sebenar tidak dapat dikenal pasti. Sila pastikan lajur nama dinamakan 'NAME' atau 'NAMA'.");
+            }
+            
+            // Ekstrak pengepala kemahiran (semua pengepala kecuali lajur pentadbiran yang diketahui)
+            const skillHeaders = headers.filter(h => h !== actualNameKey && h !== 'NAME_PENDIDIKAN' && h !== 'NUM' && h !== 'DATE' && h !== ''); 
+
+            const result = [];
+            
+            // 3. Proses baris data
+            for (let i = 0; i < dataLines.length; i++) {
+                const line = dataLines[i].trim();
+                if (line === '') continue; // Abaikan baris kosong
+
+                // Guna split ringkas untuk Google Sheet CSV yang lazim
+                const currentLine = line.split(',');
+                
+                // Pastikan bilangan lajur sepadan dengan pengepala
+                if (!currentLine || currentLine.length < headers.length) continue; 
+                
+                let obj = {};
+                let isValidRecord = false;
+
+                for (let j = 0; j < headers.length; j++) {
+                    // Check if the currentLine element exists (handles short lines gracefully)
+                    // Clean value: trim whitespace and remove quotes
+                    let value = currentLine[j] ? currentLine[j].trim().replace(/^"|"$/g, '') : '';
+                    obj[headers[j]] = value;
+                    
+                    // Flag if the name column has content (using the actual detected key)
+                    if (headers[j] === actualNameKey && value.trim() !== '') {
+                        isValidRecord = true;
+                    }
+                }
+                
+                // Hanya tolak rekod yang mempunyai nama yang tidak kosong
+                if (isValidRecord) {
+                    result.push(obj);
+                }
+            }
+            
+            if (result.length === 0) {
+                throw new Error("CSV dimuatkan, tetapi tiada rekod murid ditemui selepas pemprosesan. Pastikan rekod murid wujud selepas pengepala 'NAME'.");
+            }
+
+            return { data: result, skills: skillHeaders };
+        }
+
+        // Fungsi untuk memuatkan data dari URL Google Sheet
+        async function loadDataFromSheet() {
+            const loadingOverlay = document.getElementById('loadingOverlay');
+            const errorMessageElement = document.getElementById('errorMessage');
+            loadingOverlay.classList.remove('hidden');
+            errorMessageElement.textContent = ''; // Kosongkan mesej ralat sedia ada
+
+            try {
+                // Ambil data CSV dari URL
+                const response = await fetch(GOOGLE_SHEET_CSV_URL);
+                if (!response.ok) {
+                    throw new Error(`Ralat HTTP: ${response.status}. Sila pastikan Google Sheet diterbitkan sebagai CSV.`);
+                }
+                const csvText = await response.text();
+
+                // Tukar CSV kepada JSON dan ekstrak skills
+                const { data, skills: extractedSkills } = csvToJSON(csvText);
+
+                dashboardData = data;
+                skills = extractedSkills;
+
+                // Paparkan data
+                renderTable(dashboardData, skills);
+
+            } catch (error) {
+                console.error("Gagal memuatkan data dari Google Sheet:", error);
+                document.getElementById('noDataMessage').classList.remove('hidden');
+                errorMessageElement.textContent = `Gagal memuatkan data. Sila sahkan: 1) Pautan CSV adalah tepat. 2) Google Sheet telah diterbitkan ke web sebagai CSV. Ralat: ${error.message}`;
+                
+            } finally {
+                loadingOverlay.classList.add('hidden');
+            }
+        }
+
+        // ** Perubahan: Menggunakan DOMContentLoaded sebagai ganti window.onload **
+        document.addEventListener('DOMContentLoaded', loadDataFromSheet);
+    </script>
+</body>
+</html>
